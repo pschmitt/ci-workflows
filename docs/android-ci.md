@@ -154,6 +154,10 @@ jobs:
     secrets: inherit
 ```
 
+When a caller supplies `SENTRY_AUTH_TOKEN`, `release.yaml` exposes it to the Gradle APK build so
+an app configured with the Sentry Gradle plugin can upload its release mappings. The token is
+optional; callers that do not use Sentry do not need it.
+
 `release.yaml` attaches an `fdroid-metadata.zip` to the release when the repository has an
 `fdroid/` directory (`fdroid-metadata-directory` input); see
 [fdroid-metadata.md](fdroid-metadata.md).

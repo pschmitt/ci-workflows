@@ -277,6 +277,7 @@ jobs:
         # this exports conditionally in bash instead.
         env:
           GIT_REVISION: ${{ steps.git_revision.outputs.value }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         working-directory: ${{ inputs.project-directory }}
         run: |
           if [[ "${{ inputs.enable-release-signing }}" == "true" ]]; then
