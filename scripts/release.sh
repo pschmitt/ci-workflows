@@ -184,10 +184,30 @@ wait_for_nixbot() {
   done
 }
 
-# Jobset summaries cover evaluation and all builds, with separate contexts for
-# main and main-arm. Per-job contexts are shared across architectures.
+# Jobset summaries cover evaluation and all builds, with separate results for
+# main and main-arm. Circus Extras reports each jobset as the check run
+# "circus / <jobset>"; older commits only have the commit status
+# "circus/jobset/<jobset>", which is read when a jobset has no check run.
+circus_results() {
+  local commit="$1" checks statuses
+  checks="$(gh api "repos/{owner}/{repo}/commits/$commit/check-runs" \
+    --jq '.check_runs[] | select(.name | startswith("circus / "))
+      | [(.name | ltrimstr("circus / ")),
+         (if .status != "completed" then "pending" else .conclusion end)] | @tsv')" || return 1
+  statuses="$(gh api "repos/{owner}/{repo}/commits/$commit/status" \
+    --jq '.statuses[] | select(.context | startswith("circus/jobset/"))
+      | [(.context | ltrimstr("circus/jobset/")), .state] | @tsv')" || return 1
+  printf '%s\n' "$checks"
+  # A status only counts for a jobset without a check run.
+  while IFS=$'\t' read -r jobset state
+  do
+    [[ -n "$jobset" ]] || continue
+    grep -q "^${jobset}"$'\t' <<< "$checks" || printf '%s\t%s\n' "$jobset" "$state"
+  done <<< "$statuses"
+}
+
 wait_for_circus() {
-  local commit="$1" statuses context state jobset found pending
+  local commit="$1" results name state jobset found pending
   local -a jobsets
   read -r -a jobsets <<< "${RELEASE_CIRCUS_JOBSETS:-main main-arm}"
   if [[ ${#jobsets[@]} -eq 0 ]]
@@ -197,26 +217,25 @@ wait_for_circus() {
   fi
   while true
   do
-    if ! statuses="$(gh api "repos/{owner}/{repo}/commits/$commit/status" \
-      --jq '.statuses[] | select(.context | startswith("circus/jobset/")) | [.context, .state] | @tsv')"
+    if ! results="$(circus_results "$commit")"
     then
-      die "Could not read Circus statuses for ${commit:0:7}"
+      die "Could not read Circus results for ${commit:0:7}"
       return 1
     fi
     pending=0
     for jobset in "${jobsets[@]}"
     do
       found=
-      while IFS=$'\t' read -r context state
+      while IFS=$'\t' read -r name state
       do
-        [[ "$context" == "circus/jobset/$jobset" ]] || continue
+        [[ "$name" == "$jobset" ]] || continue
         found=1
         case "$state" in
           success) ;;
           pending) pending=1 ;;
           *) die "Circus jobset $jobset did not succeed for ${commit:0:7}: ${state:-missing state}"; return 1 ;;
         esac
-      done <<< "$statuses"
+      done <<< "$results"
       [[ -n "$found" ]] || pending=1
     done
     [[ "$pending" == 0 ]] && return 0
