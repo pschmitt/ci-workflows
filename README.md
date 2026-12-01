@@ -118,7 +118,10 @@ elsewhere):
 `.github/actions/netbird-connect` installs the NetBird client from Nix and
 joins the runner to a NetBird network (inputs `setup-key`, `hostname`,
 `management-url`, `args`, `package` (default `nixpkgs#netbird`),
-`connect-timeout`). It replaces `Alemiz112/netbird-connect`, whose single
+`connect-timeout`). NetBird reports "connected" before it installs its
+routes: `wait-for-routes` lists hosts or IPv4 addresses whose every address
+must route through `interface` (`wt0`) within `route-timeout` (180 s);
+`routes-required: false` only warns when they do not. It replaces `Alemiz112/netbird-connect`, whose single
 installer download fails the job when GitHub's release assets intermittently
 answer HTTP 618. Run `nix-setup` or `nix-niks3` first; no checkout is needed:
 
@@ -126,6 +129,7 @@ answer HTTP 618. Run `nix-setup` or `nix-niks3` first; no checkout is needed:
 - uses: pschmitt/ci-workflows/.github/actions/netbird-connect@main
   with:
     setup-key: ${{ secrets.NB_SETUP_KEY }}
+    wait-for-routes: git.example.com
 ```
 
 `nix-build.yaml` has one `build` job. Its inputs are `runner`

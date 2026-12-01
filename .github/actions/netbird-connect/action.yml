@@ -28,6 +28,27 @@ inputs:
     description: Seconds to wait for the management connection
     required: false
     default: "300"
+  wait-for-routes:
+    description: >-
+      Whitespace-separated hostnames or IPv4 addresses. NetBird reports "connected"
+      before it installs its routes; wait until every IPv4 address of each one routes
+      through the NetBird interface. Empty skips the wait.
+    required: false
+    default: ""
+  route-timeout:
+    description: Seconds to wait for the routes
+    required: false
+    default: "180"
+  routes-required:
+    description: >-
+      "true" fails the step when the routes do not appear in time; "false" only
+      warns and continues
+    required: false
+    default: "true"
+  interface:
+    description: NetBird WireGuard interface the routes must use
+    required: false
+    default: wt0
 runs:
   using: composite
   steps:
@@ -88,3 +109,67 @@ runs:
           echo "Waiting for NetBird to connect..."
           sleep 5
         done
+
+    - name: Wait for NetBird routes
+      if: inputs.wait-for-routes != ''
+      shell: bash
+      env:
+        ROUTE_TARGETS: ${{ inputs.wait-for-routes }}
+        ROUTE_TIMEOUT: ${{ inputs.route-timeout }}
+        ROUTES_REQUIRED: ${{ inputs.routes-required }}
+        NB_INTERFACE: ${{ inputs.interface }}
+      run: |
+        set -euo pipefail
+        read -r -a targets <<< "$ROUTE_TARGETS"
+
+        # Prints the first target that does not resolve or does not route
+        # through the NetBird interface yet; prints nothing when all do.
+        pending() {
+          local target ip route
+          local -a ips
+          for target in "${targets[@]}"
+          do
+            mapfile -t ips < <(getent ahostsv4 "$target" | awk '{ print $1 }' | sort -u)
+            if ((${#ips[@]} == 0))
+            then
+              echo "$target (unresolved)"
+              return
+            fi
+            for ip in "${ips[@]}"
+            do
+              route="$(ip -o route get "$ip" 2> /dev/null || true)"
+              if [[ " $route " != *" dev $NB_INTERFACE "* ]]
+              then
+                echo "$target ($ip)"
+                return
+              fi
+            done
+          done
+        }
+
+        echo "Waiting for ${targets[*]} to route via $NB_INTERFACE"
+        deadline=$((SECONDS + ROUTE_TIMEOUT))
+        while true
+        do
+          waiting="$(pending)"
+          if [[ -z "$waiting" ]]
+          then
+            echo "All routes go via $NB_INTERFACE"
+            exit 0
+          fi
+          if ((SECONDS >= deadline))
+          then
+            break
+          fi
+          echo "Waiting for $waiting"
+          sleep 3
+        done
+
+        ip route show table all >&2
+        if [[ "$ROUTES_REQUIRED" == false ]]
+        then
+          echo "::warning::$waiting does not route via $NB_INTERFACE after ${ROUTE_TIMEOUT}s, continuing"
+          exit 0
+        fi
+        echo "::error::$waiting does not route via $NB_INTERFACE after ${ROUTE_TIMEOUT}s"
+        exit 1
