@@ -79,6 +79,22 @@ runs:
         sudo "$out/bin/netbird" service install
         sudo "$out/bin/netbird" service start
 
+        # `service start` returns before the daemon listens on its socket.
+        for _ in $(seq 1 30)
+        do
+          if sudo test -S /var/run/netbird.sock || sudo test -S /var/run/netbird/sock
+          then
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "::error::The NetBird daemon did not open its socket within 30s"
+        sudo systemctl status netbird --no-pager || true
+        sudo cat /etc/systemd/system/netbird.service || true
+        sudo journalctl -u netbird --no-pager -n 50 || true
+        sudo tail -n 50 /var/log/netbird/client.log || true
+        exit 1
+
     - name: Connect to NetBird
       shell: bash
       env:
