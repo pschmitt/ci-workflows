@@ -76,6 +76,9 @@ runs:
         echo "NETBIRD=$out/bin/netbird" >> "$GITHUB_ENV"
 
         # What the upstream installer does after unpacking the binary.
+        # nixpkgs moves the daemon socket to /var/run/netbird/sock, a directory
+        # the NixOS module creates; nothing creates it on Ubuntu.
+        sudo mkdir -p /var/run/netbird
         sudo "$out/bin/netbird" service install
         sudo "$out/bin/netbird" service start
 
