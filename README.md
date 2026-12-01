@@ -115,12 +115,12 @@ elsewhere):
     server-url: ${{ vars.NIKS3_SERVER_URL }}
 ```
 
-`.github/actions/netbird-connect` joins the runner to a NetBird network
-(inputs `setup-key`, `hostname`, `management-url`, `args`,
-`connect-timeout`). It replaces `Alemiz112/netbird-connect`, whose
-single installer download fails the job when GitHub's release assets
-intermittently answer HTTP 618; here every download is retried. It needs no
-checkout:
+`.github/actions/netbird-connect` installs the NetBird client from Nix and
+joins the runner to a NetBird network (inputs `setup-key`, `hostname`,
+`management-url`, `args`, `package` (default `nixpkgs#netbird`),
+`connect-timeout`). It replaces `Alemiz112/netbird-connect`, whose single
+installer download fails the job when GitHub's release assets intermittently
+answer HTTP 618. Run `nix-setup` or `nix-niks3` first; no checkout is needed:
 
 ```yaml
 - uses: pschmitt/ci-workflows/.github/actions/netbird-connect@main

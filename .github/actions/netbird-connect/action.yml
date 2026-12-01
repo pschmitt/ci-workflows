@@ -1,9 +1,9 @@
 name: NetBird connect
 description: >-
-  Installs the NetBird client and joins the runner to a NetBird network. Based on
-  Alemiz112/netbird-connect (Apache-2.0), but every download is retried: the installer
-  and the release binaries come from GitHub release assets, which intermittently answer
-  HTTP 618 to runners, and the upstream action fails the job on the first error.
+  Installs the NetBird client from Nix and joins the runner to a NetBird network. Replaces
+  Alemiz112/netbird-connect, whose single installer download fails the job when GitHub's
+  release assets answer HTTP 618; Nix retries its downloads and substitutes the client
+  from a binary cache. Needs Nix on the runner (nix-setup or nix-niks3).
 inputs:
   setup-key:
     description: Setup key from the NetBird dashboard, used to register the peer
@@ -20,6 +20,10 @@ inputs:
     description: Additional arguments to `netbird up`, split on whitespace
     required: false
     default: ""
+  package:
+    description: Flake reference of the NetBird client package
+    required: false
+    default: nixpkgs#netbird
   connect-timeout:
     description: Seconds to wait for the management connection
     required: false
@@ -30,7 +34,7 @@ runs:
     - name: Install NetBird
       shell: bash
       env:
-        USE_BIN_INSTALL: "true"
+        PACKAGE: ${{ inputs.package }}
       run: |
         set -euo pipefail
         if [[ "$RUNNER_OS" != Linux ]]
@@ -38,32 +42,21 @@ runs:
           echo "::error::netbird-connect supports Linux runners only"
           exit 1
         fi
+        if ! command -v nix > /dev/null
+        then
+          echo "::error::netbird-connect needs Nix; run nix-setup or nix-niks3 first"
+          exit 1
+        fi
 
-        installer="$RUNNER_TEMP/netbird-install.sh"
-        curl --fail --silent --show-error --location \
-          --retry 6 --retry-all-errors --retry-delay 5 \
-          --output "$installer" https://pkgs.netbird.io/install.sh
-        chmod 755 "$installer"
+        # The out-link keeps the client from being garbage-collected while the
+        # daemon runs from the store path.
+        out="$(nix build --print-out-paths --out-link "$RUNNER_TEMP/netbird" "$PACKAGE")"
+        echo "$out/bin" >> "$GITHUB_PATH"
+        echo "NETBIRD=$out/bin/netbird" >> "$GITHUB_ENV"
 
-        # The installer downloads the release binaries without retrying.
-        for attempt in 1 2 3 4
-        do
-          if command -v netbird > /dev/null
-          then
-            break
-          fi
-          if "$installer"
-          then
-            break
-          fi
-          if [[ "$attempt" == 4 ]]
-          then
-            echo "::error::NetBird installation failed after $attempt attempts"
-            exit 1
-          fi
-          echo "::warning::NetBird installation failed (attempt $attempt), retrying"
-          sleep $((attempt * 10))
-        done
+        # What the upstream installer does after unpacking the binary.
+        sudo "$out/bin/netbird" service install
+        sudo "$out/bin/netbird" service start
 
     - name: Connect to NetBird
       shell: bash
@@ -77,18 +70,18 @@ runs:
         set -euo pipefail
         hostname="${NB_HOSTNAME:-github-$(cat /etc/hostname)}"
         read -r -a extra_args <<< "$ADDITIONAL_ARGS"
-        sudo netbird up \
+        sudo "$NETBIRD" up \
           --setup-key="$SETUP_KEY" \
           --hostname="$hostname" \
           --management-url="$MANAGEMENT_URL" \
           "${extra_args[@]}"
 
         deadline=$((SECONDS + CONNECT_TIMEOUT))
-        until sudo netbird status | grep -q 'Management: Connected'
+        until sudo "$NETBIRD" status | grep 'Management: Connected' > /dev/null
         do
           if ((SECONDS >= deadline))
           then
-            sudo netbird status || true
+            sudo "$NETBIRD" status || true
             echo "::error::NetBird did not connect within ${CONNECT_TIMEOUT}s"
             exit 1
           fi
