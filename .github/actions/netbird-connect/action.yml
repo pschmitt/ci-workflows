@@ -1,0 +1,97 @@
+name: NetBird connect
+description: >-
+  Installs the NetBird client and joins the runner to a NetBird network. Based on
+  Alemiz112/netbird-connect (Apache-2.0), but every download is retried: the installer
+  and the release binaries come from GitHub release assets, which intermittently answer
+  HTTP 618 to runners, and the upstream action fails the job on the first error.
+inputs:
+  setup-key:
+    description: Setup key from the NetBird dashboard, used to register the peer
+    required: true
+  hostname:
+    description: Hostname shown in the NetBird dashboard (default github-<runner hostname>)
+    required: false
+    default: ""
+  management-url:
+    description: Management service URL
+    required: false
+    default: https://api.netbird.io:443
+  args:
+    description: Additional arguments to `netbird up`, split on whitespace
+    required: false
+    default: ""
+  connect-timeout:
+    description: Seconds to wait for the management connection
+    required: false
+    default: "300"
+runs:
+  using: composite
+  steps:
+    - name: Install NetBird
+      shell: bash
+      env:
+        USE_BIN_INSTALL: "true"
+      run: |
+        set -euo pipefail
+        if [[ "$RUNNER_OS" != Linux ]]
+        then
+          echo "::error::netbird-connect supports Linux runners only"
+          exit 1
+        fi
+
+        installer="$RUNNER_TEMP/netbird-install.sh"
+        curl --fail --silent --show-error --location \
+          --retry 6 --retry-all-errors --retry-delay 5 \
+          --output "$installer" https://pkgs.netbird.io/install.sh
+        chmod 755 "$installer"
+
+        # The installer downloads the release binaries without retrying.
+        for attempt in 1 2 3 4
+        do
+          if command -v netbird > /dev/null
+          then
+            break
+          fi
+          if "$installer"
+          then
+            break
+          fi
+          if [[ "$attempt" == 4 ]]
+          then
+            echo "::error::NetBird installation failed after $attempt attempts"
+            exit 1
+          fi
+          echo "::warning::NetBird installation failed (attempt $attempt), retrying"
+          sleep $((attempt * 10))
+        done
+
+    - name: Connect to NetBird
+      shell: bash
+      env:
+        SETUP_KEY: ${{ inputs.setup-key }}
+        NB_HOSTNAME: ${{ inputs.hostname }}
+        MANAGEMENT_URL: ${{ inputs.management-url }}
+        ADDITIONAL_ARGS: ${{ inputs.args }}
+        CONNECT_TIMEOUT: ${{ inputs.connect-timeout }}
+      run: |
+        set -euo pipefail
+        hostname="${NB_HOSTNAME:-github-$(cat /etc/hostname)}"
+        read -r -a extra_args <<< "$ADDITIONAL_ARGS"
+        sudo netbird up \
+          --setup-key="$SETUP_KEY" \
+          --hostname="$hostname" \
+          --management-url="$MANAGEMENT_URL" \
+          "${extra_args[@]}"
+
+        deadline=$((SECONDS + CONNECT_TIMEOUT))
+        until sudo netbird status | grep -q 'Management: Connected'
+        do
+          if ((SECONDS >= deadline))
+          then
+            sudo netbird status || true
+            echo "::error::NetBird did not connect within ${CONNECT_TIMEOUT}s"
+            exit 1
+          fi
+          echo "Waiting for NetBird to connect..."
+          sleep 5
+        done

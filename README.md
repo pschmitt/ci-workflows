@@ -115,6 +115,19 @@ elsewhere):
     server-url: ${{ vars.NIKS3_SERVER_URL }}
 ```
 
+`.github/actions/netbird-connect` joins the runner to a NetBird network
+(inputs `setup-key`, `hostname`, `management-url`, `args`,
+`connect-timeout`). It replaces `Alemiz112/netbird-connect`, whose
+single installer download fails the job when GitHub's release assets
+intermittently answer HTTP 618; here every download is retried. It needs no
+checkout:
+
+```yaml
+- uses: pschmitt/ci-workflows/.github/actions/netbird-connect@main
+  with:
+    setup-key: ${{ secrets.NB_SETUP_KEY }}
+```
+
 `nix-build.yaml` has one `build` job. Its inputs are `runner`
 (`ubuntu-latest`), `system` (`x86_64-linux`), `packages` (`[]`), `exclude`
 (`[]`), required `pin-prefix`, `extra-conf` (empty), `image-package` (empty),
