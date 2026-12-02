@@ -185,7 +185,7 @@ wait_for_nixbot() {
 }
 
 # Jobset summaries cover evaluation and all builds, with separate results for
-# main and main-arm. Circus Extras reports each jobset as the check run
+# x86_64 and aarch64. Circus Extras reports each jobset as the check run
 # "circus / <jobset>"; older commits only have the commit status
 # "circus/jobset/<jobset>", which is read when a jobset has no check run.
 circus_results() {
@@ -209,7 +209,7 @@ circus_results() {
 wait_for_circus() {
   local commit="$1" results name state jobset found pending
   local -a jobsets
-  read -r -a jobsets <<< "${RELEASE_CIRCUS_JOBSETS:-main main-arm}"
+  read -r -a jobsets <<< "${RELEASE_CIRCUS_JOBSETS:-x86_64 aarch64}"
   if [[ ${#jobsets[@]} -eq 0 ]]
   then
     die "No Circus release jobsets configured"
