@@ -14,11 +14,17 @@ class CircusReleaseGateTest(unittest.TestCase):
         script = r'''
 source "$1"
 gh() {
-  case "$2" in
-    'repos/{owner}/{repo}/commits/deadbeef/status') printf '%s\n' "$TEST_STATUSES" ;;
-    'repos/{owner}/{repo}/commits/deadbeef/check-runs') printf '%s\n' "$TEST_CHECKS" ;;
-    *) exit 43 ;;
-  esac
+  # Commits can have hundreds of check runs: the gate must read every page.
+  [[ " $* " == *" --paginate "* ]] || exit 44
+  local arg
+  for arg in "$@"
+  do
+    case "$arg" in
+      'repos/{owner}/{repo}/commits/deadbeef/status?per_page=100') printf '%s\n' "$TEST_STATUSES"; return ;;
+      'repos/{owner}/{repo}/commits/deadbeef/check-runs?per_page=100') printf '%s\n' "$TEST_CHECKS"; return ;;
+    esac
+  done
+  exit 43
 }
 sleep() { exit 42; }
 wait_for_circus deadbeef

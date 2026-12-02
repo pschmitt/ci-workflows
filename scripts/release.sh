@@ -190,11 +190,13 @@ wait_for_nixbot() {
 # "circus/jobset/<jobset>", which is read when a jobset has no check run.
 circus_results() {
   local commit="$1" checks statuses
-  checks="$(gh api "repos/{owner}/{repo}/commits/$commit/check-runs" \
+  # A commit can have hundreds of check runs (Android emulator jobs); GitHub returns
+  # them 30 per page by default, so read every page.
+  checks="$(gh api --paginate "repos/{owner}/{repo}/commits/$commit/check-runs?per_page=100" \
     --jq '.check_runs[] | select(.name | startswith("circus / "))
       | [(.name | ltrimstr("circus / ")),
          (if .status != "completed" then "pending" else .conclusion end)] | @tsv')" || return 1
-  statuses="$(gh api "repos/{owner}/{repo}/commits/$commit/status" \
+  statuses="$(gh api --paginate "repos/{owner}/{repo}/commits/$commit/status?per_page=100" \
     --jq '.statuses[] | select(.context | startswith("circus/jobset/"))
       | [(.context | ltrimstr("circus/jobset/")), .state] | @tsv')" || return 1
   printf '%s\n' "$checks"
