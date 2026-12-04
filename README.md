@@ -41,7 +41,9 @@ workflow's `dry-run` input to `true` for a safe manual validation.
 
 Repositories with `nixbot.toml` also wait for successful Circus `x86_64` and
 `aarch64` jobsets on the exact commit. Set `RELEASE_CIRCUS_JOBSETS` to select
-different jobsets, or `RELEASE_NIX_CI=nixbot` for a repository still on nixbot.
+different jobsets, `RELEASE_NIX_CI=nixbot` for a repository still on nixbot, or
+`RELEASE_NIX_CI=none` to tag without waiting for Nix CI (when Circus is down or
+never reports on the commit; the GitHub workflows still have to be green).
 `prepare` refuses while dependency PRs (Renovate, Dependabot, flake updates)
 are open; name deliberately skipped ones in `RELEASE_SKIP_PRS` (`"#12 #34"`, or
 `all`).

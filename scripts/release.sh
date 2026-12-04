@@ -24,7 +24,8 @@ Usage: nix run github:pschmitt/ci-workflows#release -- prepare VERSION | tag
   prepare VERSION  Bump to VERSION (X.Y.Z), date the changelog, commit and push.
   tag              Push the GPG-signed vVERSION tag once CI (build, lint, test and
                    docker, where the repository has them) and Nix CI are green
-                   for HEAD. Circus is required when nixbot.toml is present.
+                   for HEAD. Circus is required when nixbot.toml is present
+                   (RELEASE_NIX_CI=none tags without waiting for it).
                    Cancelled jobs matching \$RELEASE_OPTIONAL_JOBS (an extended
                    regex, default "macos") do not count as failures.
                    The release workflow then signs and publishes.
@@ -317,6 +318,9 @@ tag() {
     case "${RELEASE_NIX_CI:-circus}" in
       circus) wait_for_circus "$commit" || return 1 ;;
       nixbot) wait_for_nixbot "$commit" || return 1 ;;
+      # For when Circus is down or never reports: the GitHub workflows above
+      # still have to be green.
+      none) printf 'Not waiting for Nix CI (RELEASE_NIX_CI=none)\n' >&2 ;;
       *) die "Unknown RELEASE_NIX_CI: $RELEASE_NIX_CI"; return 1 ;;
     esac
   fi
