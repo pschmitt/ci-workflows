@@ -24,6 +24,12 @@ and [bruvtab](https://github.com/pschmitt/bruvtab).
 | `nix-hash-fixup.yaml` | On a dependency-update pull request (Renovate), refreshes the fixed-output hashes of the given flake `packages` with `nix-update --version=skip` (npmDepsHash, cargoHash, vendorHash, ...) and commits them to the pull request branch. With `playwright-dir`, it first pins that package's `@playwright/test` to the flake's nixpkgs `playwright-driver` version. It pushes as the `pschmitt-ci` GitHub App (secrets `app_id`, `app_private_key`; the app needs Contents read & write on the repository) so the pull request's checks run again; forks are skipped. Callers trigger it on `pull_request` for their lockfiles and list the bot (`<id>+pschmitt-ci[bot]@users.noreply.github.com`) in Renovate's `gitIgnoredAuthors`. Logo: `docs/pschmitt-ci.svg`. |
 | `github-release.yaml` | Generates changelog text from the previous tag and creates a GitHub release. `dry-run: true` validates changelog generation without creating the release. |
 
+Renovate preset `renovate/automerge-non-major.json`: repositories extend
+`github>pschmitt/ci-workflows//renovate/automerge-non-major` to have Renovate
+merge minor, patch, digest, pin and lock-file maintenance updates once every
+check of the pull request passed. Major updates stay open for review.
+Extend it only where CI runs on pull requests: the checks are the gate.
+
 `scripts/verify-extension.py` is the check both signing and verification use.
 `scripts/release.sh` is the release tool (`prepare VERSION`, `tag`). Repositories
 run it from here rather than keeping a copy, typically from their `justfile`:
