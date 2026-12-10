@@ -5,30 +5,35 @@ name: Sync Upstream
 # merge commit (not squash or rebase), so the fork keeps upstream's history and the next sync
 # only carries what is new. The caller owns the trigger (a weekly `schedule` and
 # `workflow_dispatch`), and the repository must allow GitHub Actions to create pull requests.
+#
+# Everything is detected by default: a GitHub fork's parent is the upstream, upstream's default
+# branch is read from the remote (any git host), and the PR targets the fork's default branch.
+# Only a fork that GitHub does not know as one (an upstream elsewhere, or a copy pushed to a new
+# repository) has to name `upstream-url`.
 
 on:
   workflow_call:
     inputs:
       upstream-url:
-        description: Clone URL of the upstream repository, e.g. https://codeberg.org/Freeyourgadget/Gadgetbridge.git
+        description: Clone URL of the upstream repository. Default - the GitHub fork's parent.
         type: string
-        required: true
+        default: ''
       upstream-branch:
-        description: Upstream branch to follow
+        description: Upstream branch to follow. Default - upstream's default branch.
         type: string
-        default: main
+        default: ''
       base-branch:
-        description: The fork's branch the sync PR targets
+        description: The fork's branch the sync PR targets. Default - the repository's default branch.
         type: string
-        default: main
+        default: ''
       sync-branch:
         description: Branch force-pushed to upstream's head, the PR's head
         type: string
         default: sync-upstream
       upstream-name:
-        description: Human-readable upstream name for the PR title, e.g. Freeyourgadget/Gadgetbridge
+        description: Upstream name for the PR title. Default - the parent's owner/repo, or the URL's path.
         type: string
-        required: true
+        default: ''
       pr-note:
         description: Optional Markdown appended to the PR description's introduction (merge or conflict notes)
         type: string
@@ -44,16 +49,58 @@ jobs:
     env:
       UPSTREAM_URL: ${{ inputs.upstream-url }}
       UPSTREAM_BRANCH: ${{ inputs.upstream-branch }}
-      BASE_BRANCH: ${{ inputs.base-branch }}
+      BASE_BRANCH: ${{ inputs.base-branch || github.event.repository.default_branch }}
       SYNC_BRANCH: ${{ inputs.sync-branch }}
       UPSTREAM_NAME: ${{ inputs.upstream-name }}
       PR_NOTE: ${{ inputs.pr-note }}
     steps:
+      - name: Resolve upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if [[ -z "$BASE_BRANCH" ]]
+          then
+            BASE_BRANCH=$(gh api "repos/$REPOSITORY" --jq .default_branch)
+          fi
+          if [[ -z "$UPSTREAM_URL" ]]
+          then
+            parent=$(gh api "repos/$REPOSITORY" --jq '.parent // empty | "\(.clone_url) \(.full_name)"')
+            if [[ -z "$parent" ]]
+            then
+              echo "::error::$REPOSITORY is not a GitHub fork; pass upstream-url" >&2
+              exit 1
+            fi
+            UPSTREAM_URL=${parent%% *}
+            UPSTREAM_NAME=${UPSTREAM_NAME:-${parent#* }}
+          fi
+          if [[ -z "$UPSTREAM_BRANCH" ]]
+          then
+            UPSTREAM_BRANCH=$(git ls-remote --symref "$UPSTREAM_URL" HEAD | sed -n 's|^ref: refs/heads/\(.*\)\tHEAD$|\1|p')
+            if [[ -z "$UPSTREAM_BRANCH" ]]
+            then
+              echo "::error::Could not read the default branch of $UPSTREAM_URL; pass upstream-branch" >&2
+              exit 1
+            fi
+          fi
+          if [[ -z "$UPSTREAM_NAME" ]]
+          then
+            # https://host/owner/repo(.git) or git@host:owner/repo(.git) -> owner/repo
+            UPSTREAM_NAME=$(sed -E 's#\.git$##; s#^[a-z+]+://[^/]+/##; s#^[^@]+@[^:]+:##' <<< "$UPSTREAM_URL")
+          fi
+          {
+            echo "BASE_BRANCH=$BASE_BRANCH"
+            echo "UPSTREAM_URL=$UPSTREAM_URL"
+            echo "UPSTREAM_BRANCH=$UPSTREAM_BRANCH"
+            echo "UPSTREAM_NAME=$UPSTREAM_NAME"
+          } >> "$GITHUB_ENV"
+          echo "Syncing $UPSTREAM_NAME ($UPSTREAM_URL, $UPSTREAM_BRANCH) into $BASE_BRANCH"
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: ${{ inputs.base-branch }}
+          ref: ${{ env.BASE_BRANCH }}
 
       - name: Fetch upstream
         run: |
