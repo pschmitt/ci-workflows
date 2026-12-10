@@ -147,17 +147,24 @@ jobs:
 
       - name: Ensure a single open sync PR
         if: steps.check.outputs.has_new == 'true'
+        # REST rather than `gh pr create`: GitHub's GraphQL endpoint failed repeatedly ("Something
+        # went wrong while executing your query") creating a 122-commit sync PR.
         env:
           GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
         run: |
-          existing=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
-          if [[ -z "$existing" ]]; then
-            gh pr create \
-              --base "$BASE_BRANCH" \
-              --head "$SYNC_BRANCH" \
-              --title "Sync with upstream ($UPSTREAM_NAME)" \
-              --body-file "$RUNNER_TEMP/sync-body.md"
+          existing=$(gh api "repos/$REPOSITORY/pulls?state=open&head=$OWNER:$SYNC_BRANCH" --jq '.[0].number // empty')
+          if [[ -z "$existing" ]]
+          then
+            gh api "repos/$REPOSITORY/pulls" \
+              -f base="$BASE_BRANCH" \
+              -f head="$SYNC_BRANCH" \
+              -f title="Sync with upstream ($UPSTREAM_NAME)" \
+              -F body=@"$RUNNER_TEMP/sync-body.md" \
+              --jq '"Opened \(.html_url)"'
           else
-            gh pr edit "$existing" --body-file "$RUNNER_TEMP/sync-body.md"
-            echo "PR #$existing already open; the branch push updated it and its description lists the latest commits."
+            gh api -X PATCH "repos/$REPOSITORY/pulls/$existing" \
+              -F body=@"$RUNNER_TEMP/sync-body.md" \
+              --jq '"Updated \(.html_url); the branch push updated its commits."'
           fi
