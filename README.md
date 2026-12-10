@@ -266,6 +266,34 @@ publish-image:
     publish: ${{ github.event_name != 'pull_request' }}
 ```
 
+## Forks
+
+`sync-upstream.yaml` keeps a fork current: when the upstream repository has new
+commits, it force-pushes a `sync-upstream` branch to upstream's head and keeps one
+PR open from it. Merge that PR with a merge commit. The caller keeps the trigger
+and grants `contents: write` and `pull-requests: write`; the repository must allow
+GitHub Actions to create pull requests (`gh api -X PUT
+repos/OWNER/REPO/actions/permissions/workflow -f default_workflow_permissions=write
+-F can_approve_pull_request_reviews=true`).
+
+```yaml
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+jobs:
+  sync:
+    uses: pschmitt/ci-workflows/.github/workflows/sync-upstream.yaml@main
+    with:
+      upstream-url: https://github.com/OWNER/UPSTREAM.git
+      upstream-name: OWNER/UPSTREAM
+      upstream-branch: main
+      base-branch: main
+    permissions:
+      contents: write
+      pull-requests: write
+```
+
 ## Android
 
 The Android interfaces were brought over from

@@ -1,0 +1,116 @@
+name: Sync Upstream
+
+# For forks: when the upstream repository has commits the fork lacks, point a sync branch at
+# upstream's branch and keep one PR open from it into the fork's base branch. Merge that PR with a
+# merge commit (not squash or rebase), so the fork keeps upstream's history and the next sync
+# only carries what is new. The caller owns the trigger (a weekly `schedule` and
+# `workflow_dispatch`), and the repository must allow GitHub Actions to create pull requests.
+
+on:
+  workflow_call:
+    inputs:
+      upstream-url:
+        description: Clone URL of the upstream repository, e.g. https://codeberg.org/Freeyourgadget/Gadgetbridge.git
+        type: string
+        required: true
+      upstream-branch:
+        description: Upstream branch to follow
+        type: string
+        default: main
+      base-branch:
+        description: The fork's branch the sync PR targets
+        type: string
+        default: main
+      sync-branch:
+        description: Branch force-pushed to upstream's head, the PR's head
+        type: string
+        default: sync-upstream
+      upstream-name:
+        description: Human-readable upstream name for the PR title, e.g. Freeyourgadget/Gadgetbridge
+        type: string
+        required: true
+      pr-note:
+        description: Optional Markdown appended to the PR description's introduction (merge or conflict notes)
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      UPSTREAM_URL: ${{ inputs.upstream-url }}
+      UPSTREAM_BRANCH: ${{ inputs.upstream-branch }}
+      BASE_BRANCH: ${{ inputs.base-branch }}
+      SYNC_BRANCH: ${{ inputs.sync-branch }}
+      UPSTREAM_NAME: ${{ inputs.upstream-name }}
+      PR_NOTE: ${{ inputs.pr-note }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.base-branch }}
+
+      - name: Fetch upstream
+        run: |
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch upstream "$UPSTREAM_BRANCH"
+
+      - name: Check for new upstream commits
+        id: check
+        run: |
+          if git merge-base --is-ancestor "upstream/$UPSTREAM_BRANCH" HEAD; then
+            echo "No new upstream commits."
+            echo "has_new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Update the sync branch
+        if: steps.check.outputs.has_new == 'true'
+        run: |
+          git branch -f "$SYNC_BRANCH" "upstream/$UPSTREAM_BRANCH"
+          git push origin "$SYNC_BRANCH" --force
+
+      - name: Generate commit summary
+        if: steps.check.outputs.has_new == 'true'
+        run: |
+          range="$BASE_BRANCH..upstream/$UPSTREAM_BRANCH"
+          commit_count=$(git rev-list --count "$range")
+          web_url="${UPSTREAM_URL%.git}"
+          {
+            echo "Automated sync of new commits from upstream ($web_url). Merge with a **merge commit** to bring them into \`$BASE_BRANCH\`."
+            if [[ -n "$PR_NOTE" ]]; then
+              echo ""
+              printf '%s\n' "$PR_NOTE"
+            fi
+            echo ""
+            echo "## New commits ($commit_count)"
+            echo ""
+            git log --no-merges --pretty='format:- %h %s (%an)' "$range" | head -100
+            if [[ "$commit_count" -gt 100 ]]; then
+              echo ""
+              echo "_...and $((commit_count - 100)) more, truncated._"
+            fi
+          } > "$RUNNER_TEMP/sync-body.md"
+
+      - name: Ensure a single open sync PR
+        if: steps.check.outputs.has_new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [[ -z "$existing" ]]; then
+            gh pr create \
+              --base "$BASE_BRANCH" \
+              --head "$SYNC_BRANCH" \
+              --title "Sync with upstream ($UPSTREAM_NAME)" \
+              --body-file "$RUNNER_TEMP/sync-body.md"
+          else
+            gh pr edit "$existing" --body-file "$RUNNER_TEMP/sync-body.md"
+            echo "PR #$existing already open; the branch push updated it and its description lists the latest commits."
+          fi
