@@ -242,13 +242,18 @@ jobs:
 - **`common.just`** - `format`, `nix-fmt`, `nix-lint`, `screenshots-upload` (with a Play
   &gt;8-screenshots-per-language cap fix). No build-topology assumptions, so every app in the fleet
   imports it, including multi-module jollyfin.
+- **`devices.just`** - generic test-device recipes on top of adbhub (`device-serial|install|
+  uninstall|logcat|shell DEV`). Needs no variables; imported by `single-module.just` and directly
+  by multi-module apps (jollyfin). Fails with a clear message when `adbhub` is not on PATH.
 - **`single-module.just`** - the full remote build/deploy pipeline: `sync`/`gradle`/`build`/
-  `fetch`/`build-fetch`/`clean`/`lint`/`test` plus the `zenfone-*`/`mipad-*`/`px5-*`/`deploy-all`
-  device recipes, parameterized for the remote-build convention (`ANDROID_REMOTE_HOST` and the device settings come from the private config read by `scripts/android-dev-env`), the
+  `fetch`/`build-fetch`/`clean`/`lint`/`test`, `deploy DEV`/`deploy-all` and the compatibility
+  `zenfone-*`/`mipad-*`/`px5-*` names (they resolve the device with adbhub; no serial or host
+  variables are needed any more), parameterized for the remote-build convention
+  (`ANDROID_REMOTE_HOST` comes from the private config read by `scripts/android-dev-env`), the
   worktree-suffix trick, per-app release signing (or none), and ABI-split-vs-universal APKs.
   Imported by the 3 single-Gradle-module apps (nyetbox, augh, syncwich) - jollyfin is multi-module
-  (`app/phone` + `app/tv`) and keeps its own local versions, since `build`/`fetch`/`deploy-*` need
-  a module axis this file doesn't have.
+  (`app/phone` + `app/tv`) and keeps its own build recipes, since `build`/`fetch`/`deploy-*` need
+  a module axis this file doesn't have; it imports `devices.just` for the device side.
 
 The Android apps can import these recipes from a Git submodule. Existing apps
 keep the local path `.just/android-app-ci` as a compatibility alias, while its

@@ -17,11 +17,10 @@
 #                              decides how (or whether) it's signed.
 #   rbw_keystore_entry, keystore_jks_attachment, keystore_env_attachment, ci_tmp_dir_name
 #                            - only read when enable_release_signing is "true"; see `build` below
-#   zenfone_serial, mipad_host, mipad_ssh_port, mipad_adb_port, px5_host
-#                            - device-deploy recipes work against the same physical fleet devices
-#                              regardless of whether a given app used them before switching to
-#                              this shared file; harmless to define even for an app that's never
-#                              actually deployed to one of them
+#
+# The device recipes (zenfone-*, mipad-*, px5-*, deploy-*, deploy-all) need no device variables:
+# they resolve the target with adbhub (see devices.just), which must be on PATH. The old
+# zenfone_serial / mipad_host / mipad_ssh_port / mipad_adb_port / px5_host variables are gone.
 
 # --- Remote build (remote_host, from the app's justfile or ANDROID_REMOTE_HOST) ----------
 
@@ -133,147 +132,61 @@ test host=remote_host: (gradle host ":app:testDebugUnitTest")
 # Remote `./gradlew clean`.
 clean host=remote_host: (gradle host "clean")
 
-# --- Zenfone 10 (USB, directly attached to this machine) --------------------
+# --- Devices (adbhub) --------------------------------------------------------------------------
 
-# Install an APK on the Zenfone 10 over adb (USB).
-zenfone-install apk:
-    adb -s {{ zenfone_serial }} install -r {{ apk }}
+import 'devices.just'
 
-# Uninstall a package from the Zenfone 10. WARNING: wipes that app's local data (Room DB, saved
-# credentials).
-zenfone-uninstall pkg=application_id:
-    adb -s {{ zenfone_serial }} uninstall {{ pkg }}
+# Local path of the APK that `build-fetch` leaves in local_dist for a variant.
+[private]
+_apk variant:
+    @echo "{{ local_dist }}/app{{ if default_abi != '' { '-' + default_abi } else { '' } }}-{{ variant }}.apk"
 
-# Tail logcat from the Zenfone 10, optionally filtered by a grep pattern.
-zenfone-logcat filter="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [ -n "{{ filter }}" ]; then
-        adb -s {{ zenfone_serial }} logcat | grep -i --line-buffered "{{ filter }}"
-    else
-        adb -s {{ zenfone_serial }} logcat
-    fi
-
-# Build an APK remotely, fetch it, and install it on the Zenfone 10. variant: debug (default) or release.
-deploy-zenfone variant="debug":
+# Build an APK remotely, fetch it, and install it on a device (adbhub id, e.g. zf10, mp4, px5).
+# variant: debug (default) or release.
+deploy dev variant="debug":
     just build-fetch {{ variant }}
-    just zenfone-install "{{ local_dist }}/app{{ if default_abi != '' { '-' + default_abi } else { '' } }}-{{ variant }}.apk"
+    just device-install "{{ dev }}" "$(just _apk {{ variant }})"
 
-# --- Mi Pad 4 (rooted, Termux SSH on port 8022) ------------------------------
-
-# Run an arbitrary command on the Mi Pad 4 over SSH.
-mipad-ssh +cmd:
-    ssh -p {{ mipad_ssh_port }} {{ mipad_host }} "{{ cmd }}"
-
-# Interactive shell on the Mi Pad 4.
-mipad-shell:
-    ssh -p {{ mipad_ssh_port }} {{ mipad_host }}
-
-# Find the port adbd is actually listening on (via `ss -ltnp` over root SSH), starting it as a
-# fallback if it isn't running at all, then `adb connect` to it. Prints the resulting "host:port"
-# adb target on stdout so other recipes can capture it - status/progress goes to stderr.
-mipad-connect:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    port=$(ssh -p {{ mipad_ssh_port }} {{ mipad_host }} "su -c 'ss -ltnp'" 2>/dev/null \
-        | awk '/adbd/ { n = split($4, a, ":"); print a[n]; exit }')
-    if [ -z "$port" ]; then
-        echo "adbd not listening - starting it via root shell" >&2
-        ssh -p {{ mipad_ssh_port }} {{ mipad_host }} \
-            "su -c 'setprop service.adb.tcp.port {{ mipad_adb_port }} && stop adbd && start adbd'" >&2
-        sleep 1
-        port={{ mipad_adb_port }}
-    fi
-    target="{{ mipad_host }}:$port"
-    adb connect "$target" >&2
-    echo "$target"
-
-# Install an APK on the Mi Pad 4 over adb (network, via mipad-connect). Simpler and more reliable
-# than scp + `pm install`: adb push/install runs as adbd, which doesn't hit the SELinux/FUSE
-# permission issues a plain scp into /sdcard runs into when system_server tries to read the file
-# back.
-mipad-install apk:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    target=$(just mipad-connect)
-    adb -s "$target" install -r {{ apk }}
-
-# Uninstall a package from the Mi Pad 4. WARNING: wipes that app's local data.
-mipad-uninstall pkg=application_id:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    target=$(just mipad-connect)
-    adb -s "$target" uninstall {{ pkg }}
-
-# Tail logcat from the Mi Pad 4, optionally filtered by a grep pattern.
-mipad-logcat filter="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    target=$(just mipad-connect)
-    if [ -n "{{ filter }}" ]; then
-        adb -s "$target" logcat | grep -i --line-buffered "{{ filter }}"
-    else
-        adb -s "$target" logcat
-    fi
-
-# Build an APK remotely, fetch it, and install it on the Mi Pad 4. variant: debug (default) or release.
-deploy-mipad variant="debug":
-    just build-fetch {{ variant }}
-    just mipad-install "{{ local_dist }}/app{{ if default_abi != '' { '-' + default_abi } else { '' } }}-{{ variant }}.apk"
-
-# --- Pixel 5 (px5_host, wireless adb enabled on demand via Home Assistant/Tasker) --------------
-
-# Enable wireless adb on the Pixel 5 (via `zhj adb::connect`, which triggers it through Home
-# Assistant/Tasker) and connect. The port is dynamic (assigned fresh each time wireless debugging
-# is (re)enabled), so this always re-discovers it from `adb devices` rather than assuming a fixed
-# one - prints the resulting "host:port" target on stdout, status goes to stderr.
-px5-connect:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    zhj adb::connect {{ px5_host }} >&2
-    target=$(adb devices | awk -v h="{{ px5_host }}" '$1 ~ h { print $1; exit }')
-    if [ -z "$target" ]; then
-        echo "px5 (host {{ px5_host }}) not found in \`adb devices\` after connecting" >&2
-        exit 1
-    fi
-    echo "$target"
-
-# Install an APK on the Pixel 5 over adb (wireless, via px5-connect).
-px5-install apk:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    target=$(just px5-connect)
-    adb -s "$target" install -r {{ apk }}
-
-# Uninstall a package from the Pixel 5. WARNING: wipes that app's local data.
-px5-uninstall pkg=application_id:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    target=$(just px5-connect)
-    adb -s "$target" uninstall {{ pkg }}
-
-# Tail logcat from the Pixel 5, optionally filtered by a grep pattern.
-px5-logcat filter="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    target=$(just px5-connect)
-    if [ -n "{{ filter }}" ]; then
-        adb -s "$target" logcat | grep -i --line-buffered "{{ filter }}"
-    else
-        adb -s "$target" logcat
-    fi
-
-# Build an APK remotely, fetch it, and install it on the Pixel 5. variant: debug (default) or release.
-deploy-px5 variant="debug":
-    just build-fetch {{ variant }}
-    just px5-install "{{ local_dist }}/app{{ if default_abi != '' { '-' + default_abi } else { '' } }}-{{ variant }}.apk"
-
-# --- All devices -------------------------------------------------------------
-
-# Build once, fetch once, install on every named test device (Zenfone 10, Mi Pad 4, Pixel 5). The
-# default target for iterating on changes - see AGENTS.md.
+# Build once, fetch once, install on every named test device (zf10, mp4, px5). The default target
+# for iterating on changes - see AGENTS.md.
 deploy-all variant="debug":
+    #!/usr/bin/env bash
+    set -euo pipefail
     just build-fetch {{ variant }}
-    just zenfone-install "{{ local_dist }}/app{{ if default_abi != '' { '-' + default_abi } else { '' } }}-{{ variant }}.apk"
-    just mipad-install "{{ local_dist }}/app{{ if default_abi != '' { '-' + default_abi } else { '' } }}-{{ variant }}.apk"
-    just px5-install "{{ local_dist }}/app{{ if default_abi != '' { '-' + default_abi } else { '' } }}-{{ variant }}.apk"
+    apk=$(just _apk {{ variant }})
+    for dev in zf10 mp4 px5; do
+      just device-install "$dev" "$apk"
+    done
+
+# Compatibility aliases for the per-device recipe names (zf10 = Zenfone 10, mp4 = Mi Pad 4,
+# px5 = Pixel 5). Prefer the generic device-*/deploy recipes above for new work.
+
+zenfone-install apk: (device-install "zf10" apk)
+
+zenfone-uninstall pkg=application_id: (device-uninstall "zf10" pkg)
+
+# Tail the app's logcat on a device through adbhub, optionally narrowed to lines containing a text.
+zenfone-logcat $filter="": _require-adbhub
+    adbhub logcat "zf10" --app "{{ application_id }}" ${filter:+--grep "$filter"}
+
+deploy-zenfone variant="debug": (deploy "zf10" variant)
+
+mipad-shell *cmd: (device-shell "mp4" cmd)
+
+mipad-install apk: (device-install "mp4" apk)
+
+mipad-uninstall pkg=application_id: (device-uninstall "mp4" pkg)
+
+mipad-logcat $filter="": _require-adbhub
+    adbhub logcat "mp4" --app "{{ application_id }}" ${filter:+--grep "$filter"}
+
+deploy-mipad variant="debug": (deploy "mp4" variant)
+
+px5-install apk: (device-install "px5" apk)
+
+px5-uninstall pkg=application_id: (device-uninstall "px5" pkg)
+
+px5-logcat $filter="": _require-adbhub
+    adbhub logcat "px5" --app "{{ application_id }}" ${filter:+--grep "$filter"}
+
+deploy-px5 variant="debug": (deploy "px5" variant)

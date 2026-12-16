@@ -63,9 +63,14 @@ physical device it has no recipes for) don't apply to it; its own `AGENTS.md` sa
 
 ## Physical test devices
 
-Use the device-specific recipes in the app's `justfile` and follow the private `brkn-infra` skill
-for connection details and host-specific setup. Do not add private hostnames, addresses, device
-names, or topology details to this shared file.
+Devices are reached through adbhub (`adbhub devices`, `adbhub connect DEV`, `adbhub shell DEV`,
+`adbhub logcat DEV --app <package>`, `adbhub screenshot DEV`, `adbhub scrcpy DEV`), which works from
+any host, wherever the device is plugged in. `adbhub connect DEV` puts the device on this host's
+adb server and prints the serial for `adb -s`; devices that need confirmation (`confirm.connect`)
+prompt - do not skip that with `-y` unless the user said so. The shared recipes
+(`just/devices.just`, `just/single-module.just`) wrap this: `device-install|uninstall|logcat|shell
+DEV`, `deploy DEV [variant]`, plus the compatibility names `zenfone-*`, `mipad-*`, `px5-*`. Do not
+add private hostnames, addresses, serials, or topology details to this shared file.
 
 - **Deploy to every device an app targets** after a verified change (compiled, tested, and
   lint-checked remotely). Use the app's `deploy-all` recipe when available. Target a single device
