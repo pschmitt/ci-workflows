@@ -1,0 +1,79 @@
+name: Publish a pull request
+description: >-
+  Commits a patch on top of the checked-out commit, pushes it to a branch and opens or updates its
+  pull request with plain git and gh. Run it in a job of its own, after the job that produced the
+  patch, so that the write token never shares a job with third-party actions or build tools. Check
+  out with persist-credentials false first.
+inputs:
+  patch:
+    description: Patch file (git diff --binary --no-textconv)
+    required: true
+  allowed-paths:
+    description: Paths the patch may change, one per line; a trailing slash allows a directory
+    required: true
+  branch:
+    description: Branch to push; it is overwritten
+    required: true
+  title:
+    description: Pull request title
+    required: true
+  token:
+    description: Token with contents and pull request write access
+    required: true
+  body-file:
+    description: File with the pull request body
+    required: false
+    default: ""
+  commit-message:
+    description: Commit message (default is the title)
+    required: false
+    default: ""
+  labels:
+    description: Labels to add, one per line
+    required: false
+    default: ""
+  base:
+    description: Base branch (default is the repository's default branch)
+    required: false
+    default: ""
+  git-name:
+    description: Commit author name
+    required: false
+    default: github-actions[bot]
+  git-email:
+    description: Commit author email
+    required: false
+    default: 41898282+github-actions[bot]@users.noreply.github.com
+  gpg-private-key:
+    description: Armored key to sign the commit with; empty leaves it unsigned
+    required: false
+    default: ""
+  gpg-passphrase:
+    description: Passphrase of the key
+    required: false
+    default: ""
+outputs:
+  number:
+    description: Pull request number
+    value: ${{ steps.publish.outputs.number }}
+runs:
+  using: composite
+  steps:
+    - name: Publish the pull request
+      id: publish
+      shell: bash
+      env:
+        PATCH: ${{ inputs.patch }}
+        ALLOWED_PATHS: ${{ inputs.allowed-paths }}
+        BRANCH: ${{ inputs.branch }}
+        TITLE: ${{ inputs.title }}
+        GH_TOKEN: ${{ inputs.token }}
+        BODY_FILE: ${{ inputs.body-file }}
+        COMMIT_MESSAGE: ${{ inputs.commit-message }}
+        LABELS: ${{ inputs.labels }}
+        BASE_BRANCH: ${{ inputs.base }}
+        GIT_NAME: ${{ inputs.git-name }}
+        GIT_EMAIL: ${{ inputs.git-email }}
+        GPG_PRIVATE_KEY: ${{ inputs.gpg-private-key }}
+        GPG_PASSPHRASE: ${{ inputs.gpg-passphrase }}
+      run: '"$GITHUB_ACTION_PATH/publish-pr.sh"'

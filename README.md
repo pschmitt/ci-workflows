@@ -101,6 +101,16 @@ Pass additional `nix.conf` lines through the optional `extra-conf` input.
 The caller owns the schedule and manual trigger and must grant `contents: write`
 and `pull-requests: write`. The workflow uses the default GitHub token.
 
+It is built from two composite actions that callers with other needs can use
+directly. `flake-lock-update` runs `nix flake update` and writes a patch;
+`publish-pr` commits a patch, pushes it to a branch and opens or updates its pull
+request with plain `git` and `gh`. Keep them in separate jobs: the job that runs
+Nix or third-party actions gets no write token, and `publish-pr` refuses changes
+outside its `allowed-paths` and anything under `.github/`.
+
+Third-party actions are pinned to commits, with the version in a comment;
+Renovate updates both once a release is a week old.
+
 To build an x86_64 Nix output once per run and reuse it in later jobs (and runs),
 `.github/actions/nix-niks3` installs Nix with the niks3 S3 store as a
 substituter (pass the read-only `NIKS3_S3_*` secrets; without them it is plain

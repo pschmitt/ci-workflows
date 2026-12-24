@@ -1,17 +1,51 @@
-# Update a flake.lock and open a pull request.
+# Update a flake.lock and open a pull request. Two jobs: the one that runs Nix
+# can only read, the one that writes only runs git and gh.
 name: nix-flake-lock
 on:
   workflow_call:
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 jobs:
   update:
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.update.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
-      - uses: pschmitt/ci-workflows/.github/actions/nix-setup@main
-      - uses: DeterminateSystems/update-flake-lock@v29
         with:
-          pr-title: "flake: update inputs"
-          pr-labels: dependencies
+          persist-credentials: false
+      - uses: pschmitt/ci-workflows/.github/actions/nix-setup@main
+      - id: update
+        uses: pschmitt/ci-workflows/.github/actions/flake-lock-update@main
+      - if: steps.update.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: flake-lock-update
+          path: flake-lock-update
+          retention-days: 3
+
+  publish:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: flake-lock-update
+          path: ${{ runner.temp }}/update
+      - uses: pschmitt/ci-workflows/.github/actions/publish-pr@main
+        with:
+          patch: ${{ runner.temp }}/update/flake-lock.patch
+          body-file: ${{ runner.temp }}/update/body.md
+          allowed-paths: flake.lock
+          branch: update_flake_lock_action
+          title: "flake: update inputs"
+          commit-message: "flake.lock: Update"
+          labels: dependencies
+          token: ${{ github.token }}

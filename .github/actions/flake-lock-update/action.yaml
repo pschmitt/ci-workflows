@@ -1,0 +1,33 @@
+name: Update flake.lock
+description: >-
+  Runs nix flake update in the checked-out repository and writes the change as a patch, with a pull
+  request body listing the updated inputs. It needs no write token; hand the patch to publish-pr in
+  another job. Needs Nix (nix-setup or nix-niks3).
+inputs:
+  inputs:
+    description: Whitespace-separated flake inputs to update (default all)
+    required: false
+    default: ""
+  exclude-owner:
+    description: Without `inputs`, skip the direct inputs from this GitHub owner
+    required: false
+    default: ""
+  output:
+    description: Directory for flake-lock.patch and body.md
+    required: false
+    default: flake-lock-update
+outputs:
+  changed:
+    description: '"true" when flake.lock changed'
+    value: ${{ steps.update.outputs.changed }}
+runs:
+  using: composite
+  steps:
+    - name: Update flake.lock
+      id: update
+      shell: bash
+      env:
+        INPUTS: ${{ inputs.inputs }}
+        EXCLUDE_OWNER: ${{ inputs.exclude-owner }}
+        OUTPUT: ${{ inputs.output }}
+      run: '"$GITHUB_ACTION_PATH/flake-lock-update.sh"'
