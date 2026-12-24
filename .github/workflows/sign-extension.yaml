@@ -113,7 +113,7 @@ jobs:
           else
             exit 1
           fi
-      - uses: browser-actions/setup-chrome@v2
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
         if: steps.reuse.outcome == 'failure' && inputs.sign
       - name: Sign Chromium CRX3
         if: steps.reuse.outcome == 'failure' && inputs.sign

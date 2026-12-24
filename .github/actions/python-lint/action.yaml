@@ -41,7 +41,7 @@ runs:
 
     - name: Flake8
       if: inputs.flake8-mode == 'default'
-      uses: py-actions/flake8@v2
+      uses: py-actions/flake8@84ec6726560b6d5bd68f2a5bed83d62b52bb50ba # v2.3.0
 
     - name: Install custom Flake8 dependencies
       if: inputs.flake8-mode == 'custom'

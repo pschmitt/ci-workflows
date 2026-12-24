@@ -16,7 +16,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: cachix/install-nix-action@v32
+    - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       with:
         extra_nix_config: ${{ inputs.extra-conf }}
         github_access_token: ${{ inputs.github-access-token }}

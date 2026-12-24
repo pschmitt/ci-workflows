@@ -3,5 +3,14 @@
   "extends": [
     "github>pschmitt/ci-workflows//renovate/automerge-non-major",
     "config:recommended"
+  ],
+  "packageRules": [
+    {
+      "description": "Third-party actions are pinned to commits and run with the callers' secrets: give a bad release time to be noticed.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "minimumReleaseAge": "7 days"
+    }
   ]
 }

@@ -101,7 +101,7 @@ jobs:
           nix config show require-sigs
           sudo cat /etc/nix/nix.conf /etc/nix/nix.custom.conf 2>/dev/null | grep -E 'trusted-public-keys|include' || true
       # The dependent checks job saves the cache after both jobs have built.
-      - uses: nix-community/cache-nix-action@v7
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           primary-key: nix-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-${{ runner.arch }}-
@@ -233,7 +233,7 @@ jobs:
           nix config show trusted-public-keys
           nix config show require-sigs
           sudo cat /etc/nix/nix.conf /etc/nix/nix.custom.conf 2>/dev/null | grep -E 'trusted-public-keys|include' || true
-      - uses: nix-community/cache-nix-action@v7
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           primary-key: nix-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-${{ runner.arch }}-
