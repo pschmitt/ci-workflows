@@ -3,6 +3,8 @@
 # the pull request branch, so Renovate PRs that change a lockfile build and can
 # automerge. Optionally aligns an npm package's @playwright/test with the
 # flake's nixpkgs playwright-driver first (the two must be the same version).
+# With cargo-git-hashes it also refreshes the hashes of Cargo's git dependencies,
+# which nix-update does not handle.
 #
 # The push uses a GitHub App token: a push with GITHUB_TOKEN would not start
 # the pull request's checks again. Pull requests from forks are skipped.
@@ -11,9 +13,13 @@ on:
   workflow_call:
     inputs:
       packages:
-        description: Space-separated flake packages whose hashes nix-update refreshes (`--version=skip`).
+        description: Space-separated flake packages whose hashes nix-update refreshes (`--version=skip`); empty to skip.
         type: string
-        required: true
+        default: ""
+      cargo-git-hashes:
+        description: Space-separated Nix files with the hashes of Cargo.lock's git dependencies (crane or nixpkgs `outputHashes`); empty to skip.
+        type: string
+        default: ""
       playwright-dir:
         description: Directory with a package.json whose @playwright/test follows nixpkgs' playwright-driver; empty to skip.
         type: string
@@ -71,7 +77,24 @@ jobs:
             npm --prefix "$DIR" install --package-lock-only --ignore-scripts \
             --save-exact "$section" "@playwright/test@$want"
 
+      - uses: actions/checkout@v7
+        if: inputs.cargo-git-hashes != ''
+        with:
+          repository: pschmitt/ci-workflows
+          path: .ci-workflows
+          persist-credentials: false
+
+      - name: Refresh Cargo git dependency hashes
+        if: inputs.cargo-git-hashes != ''
+        env:
+          FILES: ${{ inputs.cargo-git-hashes }}
+        run: |
+          set -euo pipefail
+          read -ra files <<< "$FILES"
+          python3 -I .ci-workflows/scripts/update-cargo-git-hashes.py "${files[@]}"
+
       - name: Refresh hashes
+        if: inputs.packages != ''
         env:
           PACKAGES: ${{ inputs.packages }}
         run: |
