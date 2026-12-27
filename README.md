@@ -99,7 +99,10 @@ Pass additional `nix.conf` lines through the optional `extra-conf` input.
 
 `nix-flake-lock.yaml` updates `flake.lock` and opens an update pull request.
 The caller owns the schedule and manual trigger and must grant `contents: write`
-and `pull-requests: write`. The workflow uses the default GitHub token.
+and `pull-requests: write`. With the default GitHub token, GitHub holds the
+checks of the update pull request until somebody approves them. Pass the
+optional secrets `app_id` and `app_private_key` of a GitHub App with contents
+and pull requests write access to let them start on their own.
 
 It is built from two composite actions that callers with other needs can use
 directly. `flake-lock-update` runs `nix flake update` and writes a patch;

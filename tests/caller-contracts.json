@@ -73,7 +73,11 @@
     "context": "jobs.update",
     "component": "nix-flake-lock.yaml",
     "kind": "workflow",
-    "with": {}
+    "with": {},
+    "secrets": [
+      "app_id",
+      "app_private_key"
+    ]
   },
   {
     "caller": "bruvtab/.github/workflows/lint.yaml",

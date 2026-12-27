@@ -1,8 +1,16 @@
 # Update a flake.lock and open a pull request. Two jobs: the one that runs Nix
 # can only read, the one that writes only runs git and gh.
 name: nix-flake-lock
+#
+# With the default token GitHub holds the pull request's own checks until somebody approves them.
+# Pass a GitHub App (contents and pull requests: write) and they start by themselves.
 on:
   workflow_call:
+    secrets:
+      app_id:
+        required: false
+      app_private_key:
+        required: false
 permissions:
   contents: read
 jobs:
@@ -31,6 +39,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    env:
+      USE_APP: ${{ secrets.app_id != '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,6 +49,14 @@ jobs:
         with:
           name: flake-lock-update
           path: ${{ runner.temp }}/update
+      - id: app-token
+        if: env.USE_APP == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.app_id }}
+          private-key: ${{ secrets.app_private_key }}
+          permission-contents: write
+          permission-pull-requests: write
       - uses: pschmitt/ci-workflows/.github/actions/publish-pr@main
         with:
           patch: ${{ runner.temp }}/update/flake-lock.patch
@@ -48,4 +66,4 @@ jobs:
           title: "flake: update inputs"
           commit-message: "flake.lock: Update"
           labels: dependencies
-          token: ${{ github.token }}
+          token: ${{ steps.app-token.outputs.token || github.token }}
