@@ -158,6 +158,22 @@ When a caller supplies `SENTRY_AUTH_TOKEN`, `release.yaml` exposes it to the Gra
 an app configured with the Sentry Gradle plugin can upload its release mappings. The token is
 optional; callers that do not use Sentry do not need it.
 
+Sentry learns about a version only when its first report arrives, and until then no issue can be
+resolved in it. The `sentry-release` action registers a tagged version up front. Give it a small
+workflow of its own, triggered by version tags, and the release name exactly as the app reports it:
+
+```yaml
+- uses: actions/checkout@v7
+  with:
+    ref: refs/tags/${{ env.TAG }}
+- uses: pschmitt/ci-workflows/.github/actions/sentry-release@main
+  with:
+    project: syncwich
+    release: syncwich@{version}   # also {tag} and {commit}
+    tag: ${{ env.TAG }}
+    auth-token: ${{ secrets.SENTRY_AUTH_TOKEN }}
+```
+
 `release.yaml` attaches an `fdroid-metadata.zip` to the release when the repository has an
 `fdroid/` directory (`fdroid-metadata-directory` input); see
 [fdroid-metadata.md](fdroid-metadata.md).

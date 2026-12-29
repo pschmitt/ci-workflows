@@ -1,0 +1,46 @@
+name: Register a version with Sentry
+description: >-
+  Tells Sentry about a tagged version, so that an issue can be resolved in it before the first error
+  report from that version arrives. Check out the tag first: the commit and its date come from there.
+inputs:
+  project:
+    description: Sentry project slug
+    required: true
+  release:
+    description: >-
+      Release name exactly as the app reports it. {version} is the tag without a leading v, {tag} the
+      tag itself and {commit} the full hash of the checked-out commit.
+    required: true
+  auth-token:
+    description: Sentry auth token that may create releases
+    required: true
+  tag:
+    description: Semantic-version tag, with or without a leading v
+    required: false
+    default: ${{ github.ref_name }}
+  organization:
+    description: Sentry organization slug
+    required: false
+    default: brknlol
+  url:
+    description: Sentry base URL
+    required: false
+    default: https://de.sentry.io
+outputs:
+  release:
+    description: Registered release name
+    value: ${{ steps.register.outputs.release }}
+runs:
+  using: composite
+  steps:
+    - name: Register the version with Sentry
+      id: register
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+        RELEASE_TEMPLATE: ${{ inputs.release }}
+        TAG: ${{ inputs.tag }}
+        SENTRY_AUTH_TOKEN: ${{ inputs.auth-token }}
+        SENTRY_ORG: ${{ inputs.organization }}
+        SENTRY_URL: ${{ inputs.url }}
+      run: '"$GITHUB_ACTION_PATH/sentry-release.sh"'
